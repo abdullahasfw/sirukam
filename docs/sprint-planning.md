@@ -1,7 +1,7 @@
 # Sprint Planning — SIRUKAM
 
 **Proyek:** SIRUKAM (Sistem Peminjaman Ruang Kampus) — UTS POPL
-**Metode:** Scrum, sprint 1 minggu (deadline: hari ini)
+**Metode:** Scrum, sprint 2 minggu
 
 ## Sprint 1 — Fondasi & Autentikasi
 **Goal:** Pengguna dapat mendaftar dan login.
