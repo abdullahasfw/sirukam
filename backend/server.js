@@ -44,6 +44,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'rahasia-jwt-kampus-2026';
 // ==================== Koneksi Database ====================
 const db = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT) || 3306,
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'peminjaman_ruang',
