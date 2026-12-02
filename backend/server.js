@@ -5,10 +5,39 @@ const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const logger = require('./logger');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// HTTP request logging
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+
+  res.on('finish', () => {
+    logger.info('HTTP Request', {
+      method: req.method,
+      path: req.originalUrl,
+      statusCode: res.statusCode,
+      durationMs: Date.now() - startedAt
+    });
+  });
+
+  next();
+});
+
+const serverError = (res, err, context) => {
+  logger.error('Terjadi kesalahan pada server', {
+    context,
+    message: err.message,
+    stack: err.stack
+  });
+
+  return res.status(500).json({
+    error: 'Terjadi kesalahan pada server'
+  });
+};
 
 const JWT_SECRET = process.env.JWT_SECRET || 'rahasia-jwt-kampus-2026';
 
@@ -53,7 +82,7 @@ app.post('/api/register', async (req, res) => {
     await db.query('INSERT INTO users (username, password) VALUES (?, ?)', [username.trim(), hash]);
     res.json({ message: 'Registrasi berhasil! Silakan login.' });
   } catch (err) {
-    res.status(500).json({ error: 'Terjadi kesalahan server: ' + err.message });
+    return serverError(res, err, 'register');
   }
 });
 
@@ -78,7 +107,7 @@ app.post('/api/login', async (req, res) => {
     );
     res.json({ token, username: rows[0].username });
   } catch (err) {
-    res.status(500).json({ error: 'Terjadi kesalahan server: ' + err.message });
+    return serverError(res, err, 'login');
   }
 });
 
@@ -90,7 +119,7 @@ app.get('/api/ruangan', auth, async (req, res) => {
     const [rows] = await db.query('SELECT * FROM ruangan ORDER BY nama_ruang');
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'list-ruangan');
   }
 });
 
@@ -120,7 +149,7 @@ app.get('/api/ruangan/available', auth, async (req, res) => {
     
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'available-ruangan');
   }
 });
 
@@ -140,7 +169,7 @@ app.get('/api/peminjaman', auth, async (req, res) => {
     `, [req.user.id]);
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'list-peminjaman');
   }
 });
 
@@ -159,7 +188,7 @@ app.get('/api/peminjaman/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Data tidak ditemukan' });
     res.json(rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'detail-peminjaman');
   }
 });
 
@@ -194,7 +223,7 @@ app.post('/api/peminjaman', auth, async (req, res) => {
     );
     res.json({ message: 'Peminjaman berhasil ditambahkan', id: result.insertId });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'create-peminjaman');
   }
 });
 
@@ -231,7 +260,7 @@ app.put('/api/peminjaman/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Data peminjaman tidak ditemukan' });
     res.json({ message: 'Peminjaman berhasil diperbarui' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'update-peminjaman');
   }
 });
 
@@ -246,7 +275,7 @@ app.delete('/api/peminjaman/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Data peminjaman tidak ditemukan' });
     res.json({ message: 'Peminjaman berhasil dihapus' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'delete-peminjaman');
   }
 });
 
@@ -261,7 +290,7 @@ app.put('/api/peminjaman/:id/ajukan', auth, async (req, res) => {
       return res.status(404).json({ error: 'Data peminjaman tidak ditemukan' });
     res.json({ message: 'Surat berhasil diajukan' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return serverError(res, err, 'ajukan-peminjaman');
   }
 });
 
@@ -279,5 +308,8 @@ if (fs.existsSync(distPath)) {
 // ==================== Start Server ====================
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`✅ Server berjalan di http://localhost:${PORT}`);
+  logger.info('Server berhasil dijalankan', {
+    port: PORT,
+    environment: process.env.NODE_ENV || 'development'
+  });
 });
