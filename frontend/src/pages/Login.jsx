@@ -36,7 +36,9 @@ export default function Login() {
       } else {
         localStorage.setItem('token', data.token);
         localStorage.setItem('username', data.username);
-        navigate('/');
+        localStorage.setItem('role', data.role || 'pemohon');
+        localStorage.setItem('kategori', data.kategori || 'mahasiswa');
+        navigate(data.role === 'admin' ? '/admin' : '/');
       }
     } catch {
       setError('Gagal menghubungi server. Pastikan backend berjalan.');
