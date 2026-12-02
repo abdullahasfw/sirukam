@@ -137,12 +137,37 @@ body {
 }
 
 .badge-diajukan {
+  background-color: #0d6efd;
+  color: #fff;
+  font-weight: 600;
+  padding: 0.35em 0.7em;
+  border-radius: 6px;
+  font-size: 0.78rem;
+}
+
+.badge-disetujui {
   background-color: #198754;
   color: #fff;
   font-weight: 600;
   padding: 0.35em 0.7em;
   border-radius: 6px;
   font-size: 0.78rem;
+}
+
+.badge-ditolak {
+  background-color: #dc3545;
+  color: #fff;
+  font-weight: 600;
+  padding: 0.35em 0.7em;
+  border-radius: 6px;
+  font-size: 0.78rem;
+}
+
+.alasan-penolakan {
+  margin-top: 0.35rem;
+  max-width: 180px;
+  font-size: 0.75rem;
+  color: #b02a37;
 }
 
 /* ==================== Tujuan Labels ==================== */
