@@ -76,7 +76,11 @@ export default function SuratPinjam() {
           </div>
           <div className="info-row">
             <div className="info-label">Pemohon</div>
-            <div className="info-value">{localStorage.getItem('username') || '-'}</div>
+            <div className="info-value">{data.username || '-'}</div>
+          </div>
+          <div className="info-row">
+            <div className="info-label">Kategori</div>
+            <div className="info-value text-capitalize">{data.kategori || '-'}</div>
           </div>
           <div className="info-row">
             <div className="info-label">Ruangan</div>
@@ -85,6 +89,10 @@ export default function SuratPinjam() {
           <div className="info-row">
             <div className="info-label">Tanggal</div>
             <div className="info-value">{data.tanggal}</div>
+          </div>
+          <div className="info-row">
+            <div className="info-label">Jam</div>
+            <div className="info-value">{data.jam_mulai} - {data.jam_selesai}</div>
           </div>
           <div className="info-row">
             <div className="info-label">Tujuan</div>
@@ -105,16 +113,20 @@ export default function SuratPinjam() {
           <div className="info-row">
             <div className="info-label">Status</div>
             <div className="info-value">
-              <span className={data.status === 'diajukan' ? 'badge-diajukan' : 'badge-draft'}>
-                {data.status}
-              </span>
+              <span className={`badge-${data.status}`}>{data.status}</span>
             </div>
           </div>
+          {data.status === 'ditolak' && data.alasan_penolakan && (
+            <div className="info-row">
+              <div className="info-label">Alasan Penolakan</div>
+              <div className="info-value text-danger">{data.alasan_penolakan}</div>
+            </div>
+          )}
 
           <div className="d-flex justify-content-end mt-4">
             <div className="text-center">
               <div>Pemohon,</div>
-              <div className="mt-4 fw-bold">({localStorage.getItem('username') || '-'})</div>
+              <div className="mt-4 fw-bold">({data.username || '-'})</div>
             </div>
           </div>
         </div>
