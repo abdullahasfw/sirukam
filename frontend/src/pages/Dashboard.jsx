@@ -21,6 +21,7 @@ const EMPTY_FORM = {
 export default function Dashboard() {
   const [list, setList] = useState([]);
   const [ruangan, setRuangan] = useState([]);
+  const [bookedRoomIds, setBookedRoomIds] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editId, setEditId] = useState(null);
   const [error, setError] = useState('');
@@ -77,6 +78,36 @@ export default function Dashboard() {
     fetchRuangan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const loadAvailability = async () => {
+      if (!form.tanggal || !form.jam_mulai || !form.jam_selesai || form.jam_selesai <= form.jam_mulai) {
+        setBookedRoomIds([]);
+        return;
+      }
+
+      try {
+        const params = new URLSearchParams({
+          tanggal: form.tanggal,
+          jam_mulai: form.jam_mulai,
+          jam_selesai: form.jam_selesai
+        });
+        if (editId) params.set('exclude_id', editId);
+
+        const res = await fetch(`${API}/ruangan/available?${params.toString()}`, { headers });
+        if (handleUnauthorized(res)) return;
+        const data = await res.json();
+        if (res.ok) {
+          setBookedRoomIds(data.filter((room) => room.isBooked).map((room) => room.id));
+        }
+      } catch {
+        setBookedRoomIds([]);
+      }
+    };
+
+    loadAvailability();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.tanggal, form.jam_mulai, form.jam_selesai, editId]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -233,9 +264,16 @@ export default function Dashboard() {
                       {ruangan.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.nama_ruang} (kap. {r.kapasitas})
+                          {bookedRoomIds.includes(r.id) ? ' — sedang dipakai' : ''}
                         </option>
                       ))}
                     </select>
+                    {form.ruangan_id && bookedRoomIds.includes(Number(form.ruangan_id)) && (
+                      <div className="form-text text-danger">
+                        Ruangan sudah dipakai pada waktu ini. Draft tetap bisa dibuat,
+                        tetapi akan ditolak saat diajukan.
+                      </div>
+                    )}
                   </div>
 
                   <div className="mb-3">
