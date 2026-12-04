@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const logger = require('./logger');
 
 const app = express();
@@ -39,7 +40,15 @@ const serverError = (res, err, context) => {
   });
 };
 
-const JWT_SECRET = process.env.JWT_SECRET || 'rahasia-jwt-kampus-2026';
+const configuredJwtSecret = process.env.JWT_SECRET;
+if (!configuredJwtSecret) {
+  if (process.env.NODE_ENV === 'production') {
+    logger.error('JWT_SECRET wajib diset pada environment production');
+    process.exit(1);
+  }
+  logger.warn('JWT_SECRET tidak diset, memakai secret sementara untuk development');
+}
+const JWT_SECRET = configuredJwtSecret || crypto.randomBytes(32).toString('hex');
 
 // ==================== Koneksi Database ====================
 const db = mysql.createPool({
@@ -56,11 +65,15 @@ const TUJUAN = ['rapat', 'kelas', 'seminar'];
 const KATEGORI = ['mahasiswa', 'staf'];
 const STATUS = ['draft', 'diajukan', 'disetujui', 'ditolak'];
 
-const isValidDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isValidDate = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 const isValidTime = (value) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value);
 const normalizeTime = (value) => (value.length === 5 ? `${value}:00` : value);
 
-const validateBooking = (body) => {
+const validateBooking = (body = {}) => {
   const ruanganId = Number(body.ruangan_id);
   const jumlahOrang = Number(body.jumlah_orang);
   const jumlahMeja = Number(body.jumlah_meja);
@@ -99,7 +112,7 @@ const validateBooking = (body) => {
   };
 };
 
-const hasConflict = async (ruanganId, tanggal, jamMulai, jamSelesai, excludeId = null) => {
+const hasConflict = async (connection, ruanganId, tanggal, jamMulai, jamSelesai, excludeId = null) => {
   let query = `
     SELECT id FROM peminjaman
     WHERE ruangan_id = ? AND tanggal = ? AND status IN ('diajukan', 'disetujui')
@@ -112,7 +125,7 @@ const hasConflict = async (ruanganId, tanggal, jamMulai, jamSelesai, excludeId =
     params.push(excludeId);
   }
 
-  const [rows] = await db.query(query, params);
+  const [rows] = await connection.query(query, params);
   return rows.length > 0;
 };
 
@@ -144,7 +157,8 @@ const auth = async (req, res, next) => {
 
     req.user = rows[0];
     next();
-  } catch {
+  } catch (err) {
+    logger.warn('Autentikasi gagal', { message: err.message });
     res.status(401).json({ error: 'Token tidak valid atau kedaluwarsa' });
   }
 };
@@ -158,10 +172,10 @@ const adminOnly = (req, res, next) => {
 // ==================== Auth Endpoints ====================
 
 app.post('/api/register', async (req, res) => {
-  const { username, password } = req.body;
-  const kategori = req.body.kategori || 'mahasiswa';
+  const { username, password } = req.body || {};
+  const kategori = req.body?.kategori || 'mahasiswa';
 
-  if (!username || !password)
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password)
     return res.status(400).json({ error: 'Username dan password wajib diisi' });
   if (username.trim().length < 3)
     return res.status(400).json({ error: 'Username minimal 3 karakter' });
@@ -182,13 +196,15 @@ app.post('/api/register', async (req, res) => {
     );
     res.json({ message: 'Registrasi berhasil! Silakan login.' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY')
+      return res.status(400).json({ error: 'Username sudah digunakan' });
     return serverError(res, err, 'register');
   }
 });
 
 app.post('/api/login', async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password)
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password)
     return res.status(400).json({ error: 'Username dan password wajib diisi' });
 
   try {
@@ -245,6 +261,10 @@ app.get('/api/ruangan/available', auth, async (req, res) => {
   if (jam_mulai && (!isValidTime(jam_mulai) || !isValidTime(jam_selesai)))
     return res.status(400).json({ error: 'Format jam harus HH:MM' });
 
+  const excludeId = exclude_id ? Number(exclude_id) : null;
+  if (exclude_id && (!Number.isInteger(excludeId) || excludeId < 1))
+    return res.status(400).json({ error: 'Parameter exclude_id tidak valid' });
+
   const jamMulai = jam_mulai ? normalizeTime(jam_mulai) : null;
   const jamSelesai = jam_selesai ? normalizeTime(jam_selesai) : null;
   if (jamMulai && jamSelesai && jamSelesai <= jamMulai)
@@ -262,9 +282,9 @@ app.get('/api/ruangan/available', auth, async (req, res) => {
       params.push(jamMulai, jamSelesai);
     }
 
-    if (exclude_id) {
+    if (excludeId) {
       bookedQuery += ' AND id != ?';
-      params.push(exclude_id);
+      params.push(excludeId);
     }
 
     const [allRooms] = await db.query('SELECT * FROM ruangan ORDER BY nama_ruang');
@@ -331,15 +351,6 @@ app.post('/api/peminjaman', auth, async (req, res) => {
         error: `Jumlah orang (${input.jumlahOrang}) melebihi kapasitas ruangan (${room[0].kapasitas})`
       });
 
-    const conflict = await hasConflict(
-      input.ruanganId,
-      input.tanggal,
-      input.jamMulai,
-      input.jamSelesai
-    );
-    if (conflict)
-      return res.status(400).json({ error: 'Ruangan sudah dipinjam pada rentang waktu tersebut' });
-
     const [result] = await db.query(
       `INSERT INTO peminjaman
         (user_id, ruangan_id, tanggal, jam_mulai, jam_selesai, tujuan, jumlah_orang, jumlah_meja, jumlah_kursi)
@@ -368,32 +379,35 @@ app.put('/api/peminjaman/:id', auth, async (req, res) => {
   const input = validateBooking(req.body);
   if (input.error) return res.status(400).json({ error: input.error });
 
+  const conn = await db.getConnection();
   try {
-    const [owned] = await db.query(
-      "SELECT id FROM peminjaman WHERE id = ? AND user_id = ? AND status = 'draft'",
+    await conn.beginTransaction();
+
+    const [owned] = await conn.query(
+      "SELECT id FROM peminjaman WHERE id = ? AND user_id = ? AND status = 'draft' FOR UPDATE",
       [req.params.id, req.user.id]
     );
-    if (owned.length === 0)
+    if (owned.length === 0) {
+      await conn.rollback();
       return res.status(404).json({ error: 'Data draft tidak ditemukan' });
+    }
 
-    const [room] = await db.query('SELECT kapasitas FROM ruangan WHERE id = ?', [input.ruanganId]);
-    if (room.length === 0) return res.status(404).json({ error: 'Ruangan tidak ditemukan' });
-    if (input.jumlahOrang > room[0].kapasitas)
+    const [room] = await conn.query(
+      'SELECT kapasitas FROM ruangan WHERE id = ? FOR UPDATE',
+      [input.ruanganId]
+    );
+    if (room.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Ruangan tidak ditemukan' });
+    }
+    if (input.jumlahOrang > room[0].kapasitas) {
+      await conn.rollback();
       return res.status(400).json({
         error: `Jumlah orang (${input.jumlahOrang}) melebihi kapasitas ruangan (${room[0].kapasitas})`
       });
+    }
 
-    const conflict = await hasConflict(
-      input.ruanganId,
-      input.tanggal,
-      input.jamMulai,
-      input.jamSelesai,
-      req.params.id
-    );
-    if (conflict)
-      return res.status(400).json({ error: 'Ruangan sudah dipinjam pada rentang waktu tersebut' });
-
-    const [result] = await db.query(
+    const [result] = await conn.query(
       `UPDATE peminjaman
        SET ruangan_id = ?, tanggal = ?, jam_mulai = ?, jam_selesai = ?, tujuan = ?,
            jumlah_orang = ?, jumlah_meja = ?, jumlah_kursi = ?
@@ -412,12 +426,18 @@ app.put('/api/peminjaman/:id', auth, async (req, res) => {
       ]
     );
 
-    if (result.affectedRows === 0)
+    if (result.affectedRows === 0) {
+      await conn.rollback();
       return res.status(404).json({ error: 'Data draft tidak ditemukan' });
+    }
 
+    await conn.commit();
     res.json({ message: 'Peminjaman berhasil diperbarui' });
   } catch (err) {
+    await conn.rollback().catch(() => {});
     return serverError(res, err, 'update-peminjaman');
+  } finally {
+    conn.release();
   }
 });
 
@@ -439,36 +459,59 @@ app.delete('/api/peminjaman/:id', auth, async (req, res) => {
 
 // AJUKAN SURAT (draft → diajukan) dengan validasi bentrok
 app.put('/api/peminjaman/:id/ajukan', auth, async (req, res) => {
+  const conn = await db.getConnection();
   try {
-    const [rows] = await db.query(
-      "SELECT id, ruangan_id, tanggal, jam_mulai, jam_selesai FROM peminjaman WHERE id = ? AND user_id = ? AND status = 'draft'",
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query(
+      "SELECT id, ruangan_id, tanggal, jam_mulai, jam_selesai FROM peminjaman WHERE id = ? AND user_id = ? AND status = 'draft' FOR UPDATE",
       [req.params.id, req.user.id]
     );
 
-    if (rows.length === 0)
+    if (rows.length === 0) {
+      await conn.rollback();
       return res.status(404).json({ error: 'Data draft tidak ditemukan' });
+    }
 
     const booking = rows[0];
+    const [room] = await conn.query(
+      'SELECT id FROM ruangan WHERE id = ? FOR UPDATE',
+      [booking.ruangan_id]
+    );
+    if (room.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Ruangan tidak ditemukan' });
+    }
+
     const conflict = await hasConflict(
+      conn,
       booking.ruangan_id,
       booking.tanggal,
       booking.jam_mulai,
       booking.jam_selesai,
       booking.id
     );
-    if (conflict)
+    if (conflict) {
+      await conn.rollback();
       return res.status(400).json({ error: 'Jadwal bentrok dengan pengajuan lain yang sudah diajukan atau disetujui' });
+    }
 
-    const [result] = await db.query(
+    const [result] = await conn.query(
       "UPDATE peminjaman SET status = 'diajukan' WHERE id = ? AND user_id = ? AND status = 'draft'",
       [req.params.id, req.user.id]
     );
-    if (result.affectedRows === 0)
+    if (result.affectedRows === 0) {
+      await conn.rollback();
       return res.status(404).json({ error: 'Data draft tidak ditemukan' });
+    }
 
+    await conn.commit();
     res.json({ message: 'Surat berhasil diajukan' });
   } catch (err) {
+    await conn.rollback().catch(() => {});
     return serverError(res, err, 'ajukan-peminjaman');
+  } finally {
+    conn.release();
   }
 });
 
@@ -488,8 +531,11 @@ app.get('/api/admin/peminjaman', auth, adminOnly, async (req, res) => {
   }
 
   if (ruangan_id) {
+    const roomId = Number(ruangan_id);
+    if (!Number.isInteger(roomId) || roomId < 1)
+      return res.status(400).json({ error: 'Ruangan tidak valid' });
     conditions.push('p.ruangan_id = ?');
-    params.push(ruangan_id);
+    params.push(roomId);
   }
 
   if (status) {
@@ -514,39 +560,60 @@ app.get('/api/admin/peminjaman', auth, adminOnly, async (req, res) => {
 
 // APPROVE — admin menyetujui pengajuan
 app.put('/api/peminjaman/:id/approve', auth, adminOnly, async (req, res) => {
+  const conn = await db.getConnection();
   try {
-    const [rows] = await db.query(
-      "SELECT id, ruangan_id, tanggal, jam_mulai, jam_selesai FROM peminjaman WHERE id = ? AND status = 'diajukan'",
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query(
+      'SELECT id, ruangan_id, tanggal, jam_mulai, jam_selesai, status FROM peminjaman WHERE id = ? FOR UPDATE',
       [req.params.id]
     );
-    if (rows.length === 0)
+    if (rows.length === 0 || rows[0].status !== 'diajukan') {
+      await conn.rollback();
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan atau sudah diproses' });
+    }
 
     const booking = rows[0];
+    const [room] = await conn.query(
+      'SELECT id FROM ruangan WHERE id = ? FOR UPDATE',
+      [booking.ruangan_id]
+    );
+    if (room.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Ruangan tidak ditemukan' });
+    }
+
     const conflict = await hasConflict(
+      conn,
       booking.ruangan_id,
       booking.tanggal,
       booking.jam_mulai,
       booking.jam_selesai,
       booking.id
     );
-    if (conflict)
+    if (conflict) {
+      await conn.rollback();
       return res.status(400).json({ error: 'Tidak dapat menyetujui karena bentrok dengan pengajuan lain' });
+    }
 
-    await db.query(
+    await conn.query(
       "UPDATE peminjaman SET status = 'disetujui', alasan_penolakan = NULL WHERE id = ?",
       [req.params.id]
     );
 
+    await conn.commit();
     res.json({ message: 'Pengajuan berhasil disetujui' });
   } catch (err) {
+    await conn.rollback().catch(() => {});
     return serverError(res, err, 'approve-peminjaman');
+  } finally {
+    conn.release();
   }
 });
 
 // REJECT — admin menolak pengajuan dengan alasan wajib
 app.put('/api/peminjaman/:id/reject', auth, adminOnly, async (req, res) => {
-  const alasan = typeof req.body.alasan === 'string' ? req.body.alasan.trim() : '';
+  const alasan = typeof req.body?.alasan === 'string' ? req.body.alasan.trim() : '';
 
   if (!alasan)
     return res.status(400).json({ error: 'Alasan penolakan wajib diisi' });
@@ -579,9 +646,19 @@ if (fs.existsSync(distPath)) {
 
 // ==================== Start Server ====================
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  logger.info('Server berhasil dijalankan', {
-    port: PORT,
-    environment: process.env.NODE_ENV || 'development'
+if (require.main === module) {
+  app.listen(PORT, () => {
+    logger.info('Server berhasil dijalankan', {
+      port: PORT,
+      environment: process.env.NODE_ENV || 'development'
+    });
   });
-});
+}
+
+module.exports = {
+  app,
+  validateBooking,
+  isValidDate,
+  isValidTime,
+  normalizeTime
+};
