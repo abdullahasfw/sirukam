@@ -2,7 +2,7 @@
 
 Aplikasi web peminjaman ruangan kampus: mahasiswa/staf mengajukan peminjaman, admin memverifikasi, dan surat bukti peminjaman dapat dicetak.
 
-**Stack:** React 19 (Vite) + Node.js/Express + MySQL
+**Stack:** React 18 (Vite) + Node.js/Express + MySQL
 
 **Image Docker Hub:** [https://hub.docker.com/r/d4n13l7th/projek-popl](https://hub.docker.com/r/d4n13l7th/projek-popl) — tag `d4n13l7th/projek-popl:submit-UTS`
 
@@ -47,35 +47,57 @@ cd backend && npm install && npm start
 cd frontend && npm install && npm run dev
 ```
 
-Variabel lingkungan opsional backend: `PORT`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`.
+Variabel lingkungan backend: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`.
+`JWT_SECRET` wajib diisi saat `NODE_ENV=production`; tanpa nilai tersebut server menolak start.
 
 ## Fitur
 
-- Registrasi & login (JWT, password di-hash bcrypt)
-- Dashboard peminjaman: tambah, edit, ajukan, dan hapus pengajuan
-- Filter ruangan tersedia per tanggal
-- Surat bukti peminjaman (`/surat/:id`) dengan nomor surat otomatis & siap cetak
-- Penolakan otomatis jika ruangan sudah dibooking pada tanggal sama
-- Akses data per-pengguna (user lain tidak bisa melihat/mengubah)
+- Registrasi & login (JWT, password di-hash bcrypt) dengan role `admin`/`pemohon` dan kategori `mahasiswa`/`staf`
+- Dashboard peminjaman: tambah, edit, ajukan, dan hapus draft milik sendiri
+- Timeslot peminjaman dengan validasi `jam_selesai > jam_mulai` dan pengecekan bentrok saat pengajuan/disetujui
+- Draft tidak memblokir ruangan; jadwal bersebelahan diperbolehkan
+- Ketersediaan ruangan mengikuti tanggal dan rentang waktu
+- Admin: filter laporan, menyetujui, dan menolak pengajuan dengan alasan wajib
+- Surat bukti peminjaman (`/surat/:id`) dengan nomor surat otomatis, status, dan alasan penolakan
+- Logging Winston untuk request HTTP dan error backend
+- CI GitHub Actions: lint backend/frontend, unit test backend, build frontend, dan integration test API
 
 ## API
 
 Base URL: `http://localhost:5000/api` — semua endpoint di bawah butuh header `Authorization: Bearer <token>` kecuali register & login.
 
-| Method | Endpoint | Deskripsi |
-|---|---|---|
-| POST | `/register` | Registrasi `{username, password}` |
-| POST | `/login` | Login `{username, password}` → `{token}` |
-| GET | `/ruangan` | Daftar ruangan |
-| GET | `/ruangan/available?tanggal=YYYY-MM-DD` | Ruangan + status (`isBooked`) pada tanggal |
-| GET | `/peminjaman` | Daftar peminjaman milik user |
-| POST | `/peminjaman` | Tambah pengajuan |
-| GET | `/peminjaman/:id` | Detail peminjaman (join ruangan) |
-| PUT | `/peminjaman/:id` | Edit peminjaman |
-| PUT | `/peminjaman/:id/ajukan` | Ajukan → status `diajukan` |
-| DELETE | `/peminjaman/:id` | Hapus (hanya milik sendiri) |
+| Method | Endpoint | Akses | Deskripsi |
+|---|---|---|---|
+| POST | `/register` | Publik | Registrasi `{username, password, kategori}`; `role` tidak dapat diisi dari sini |
+| POST | `/login` | Publik | Login → `{token, username, role, kategori}` |
+| GET | `/ruangan` | Auth | Daftar ruangan |
+| GET | `/ruangan/available?tanggal=&jam_mulai=&jam_selesai=&exclude_id=` | Auth | Ruangan + status `isBooked` pada rentang waktu |
+| GET | `/peminjaman` | Auth | Daftar peminjaman milik user |
+| POST | `/peminjaman` | Auth | Buat draft (tidak memblokir ruangan) |
+| GET | `/peminjaman/:id` | Auth | Detail peminjaman milik sendiri; admin boleh semua |
+| PUT | `/peminjaman/:id` | Auth | Edit draft milik sendiri |
+| DELETE | `/peminjaman/:id` | Auth | Hapus draft milik sendiri |
+| PUT | `/peminjaman/:id/ajukan` | Auth | Ajukan draft → `diajukan` (cek bentrok) |
+| GET | `/admin/peminjaman?tanggal=&ruangan_id=&status=` | Admin | Laporan/filter seluruh peminjaman |
+| PUT | `/peminjaman/:id/approve` | Admin | Setujui pengajuan (cek bentrok) |
+| PUT | `/peminjaman/:id/reject` | Admin | Tolak pengajuan, `{alasan}` wajib |
 
-Status peminjaman: `diajukan` → `disetujui` / `ditolak`.
+Status peminjaman: `draft` → `diajukan` → `disetujui` / `ditolak`. Hanya `diajukan` dan `disetujui` yang memblokir jadwal.
+
+## Pengujian
+
+```bash
+# Backend: lint + unit test validasi
+cd backend && npm run lint && npm test
+
+# Integration test API (backend berjalan, DB test bersih dari database.sql)
+BASE_URL=http://127.0.0.1:5055/api bash backend/tests/api.integration.test.sh
+
+# Frontend: lint + production build
+cd frontend && npm run lint && npm run build
+```
+
+Integration test mencakup register/login, pembatasan role, CRUD draft, ajukan, bentrok timeslot, jadwal bersebelahan, approve/reject + alasan, filter laporan, akses tidak sah, dan submit bersamaan (race condition). CI menjalankan semua pemeriksaan ini lewat job `build-and-lint` dan `integration-test`.
 
 ## Struktur Proyek
 
@@ -99,13 +121,20 @@ Setiap request yang dilindungi melewati rantai middleware `auth`; request berhen
 
 ```js
 // backend/server.js
-const auth = (req, res, next) => {
+const auth = async (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Token tidak ditemukan' });
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    next(); // lanjut ke handler berikutnya
-  } catch {
+    const payload = jwt.verify(token, JWT_SECRET);
+    const [rows] = await db.query(
+      'SELECT id, username, role, kategori FROM users WHERE id = ?',
+      [payload.id]
+    );
+    if (!rows.length) return res.status(401).json({ error: 'User tidak ditemukan' });
+    req.user = rows[0]; // role selalu dibaca dari DB, bukan dari token
+    next();             // lanjut ke handler berikutnya
+  } catch (err) {
+    logger.error('Auth gagal', { message: err.message });
     res.status(401).json({ error: 'Token tidak valid atau kedaluwarsa' });
   }
 };
@@ -134,18 +163,20 @@ Handler menyederhanakan operasi multi-query (validasi + insert + pesan ramah) di
 ```js
 // backend/server.js
 app.post('/api/peminjaman', auth, async (req, res) => {
-  const { ruangan_id, tanggal, jam_mulai, jam_selesai, keperluan } = req.body;
+  const input = validateBooking(req.body);
+  if (input.error) return res.status(400).json({ error: input.error });
   try {
-    const [dup] = await db.query(
-      'SELECT id FROM peminjaman WHERE ruangan_id=? AND tanggal=?',
-      [ruangan_id, tanggal]
-    );
-    if (dup.length)
-      return res.status(400).json({ error: 'Ruangan sudah dipinjam pada tanggal tersebut' });
-    await db.query('INSERT INTO peminjaman (...) VALUES (...)', [...]);
-    res.status(201).json({ message: 'Peminjaman berhasil ditambahkan.' });
+    const [rooms] = await db.query('SELECT kapasitas FROM ruangan WHERE id = ?', [input.ruanganId]);
+    if (!rooms.length) return res.status(404).json({ error: 'Ruangan tidak ditemukan' });
+    if (input.jumlahOrang > rooms[0].kapasitas)
+      return res.status(400).json({ error: 'Jumlah orang melebihi kapasitas ruangan' });
+
+    // Draft tidak mengecek bentrok; pengecekan dilakukan saat ajukan/approve.
+    const [result] = await db.query('INSERT INTO peminjaman (...) VALUES (...)', [...]);
+    res.status(201).json({ message: 'Draft peminjaman berhasil dibuat.', id: result.insertId });
   } catch (err) {
-    res.status(500).json({ error: 'Terjadi kesalahan server: ' + err.message });
+    logger.error('Gagal membuat peminjaman', { message: err.message });
+    res.status(500).json({ error: 'Terjadi kesalahan pada server' });
   }
 });
 ```
