@@ -32,6 +32,10 @@ jobs:
         working-directory: backend
         run: npm run lint
 
+      - name: Test backend
+        working-directory: backend
+        run: npm test
+
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -45,3 +49,73 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: http://localhost:5000/api
+
+  integration-test:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: peminjaman_ruang
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install MySQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mysql-client
+
+      - name: Import database schema
+        run: mysql -h 127.0.0.1 -uroot < database.sql
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Start backend
+        working-directory: backend
+        env:
+          PORT: 5055
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: ""
+          DB_NAME: peminjaman_ruang
+          JWT_SECRET: ci-test-secret
+          NODE_ENV: test
+        run: |
+          node server.js > /tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null http://127.0.0.1:5055/api/ruangan; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/backend.log
+          exit 1
+
+      - name: Run integration tests
+        working-directory: backend
+        env:
+          BASE_URL: http://127.0.0.1:5055/api
+        run: bash tests/api.integration.test.sh
+
+      - name: Show backend log on failure
+        if: failure()
+        run: cat /tmp/backend.log || true
