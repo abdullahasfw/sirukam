@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --test tests/validation.test.js",
+    "test:integration": "bash tests/api.integration.test.sh"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
