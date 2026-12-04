@@ -84,6 +84,11 @@ jobs:
       - name: Import database schema
         run: mysql -h 127.0.0.1 -uroot < database.sql
 
+      - name: Verify migration is repeatable
+        run: |
+          mysql -h 127.0.0.1 -uroot peminjaman_ruang < database/migrations/001_add_booking_workflow.sql
+          mysql -h 127.0.0.1 -uroot peminjaman_ruang < database/migrations/001_add_booking_workflow.sql
+
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
