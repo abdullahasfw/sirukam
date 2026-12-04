@@ -10,7 +10,9 @@ USE peminjaman_ruang;
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL
+    password VARCHAR(255) NOT NULL,
+    role ENUM('admin','pemohon') NOT NULL DEFAULT 'pemohon',
+    kategori ENUM('mahasiswa','staf') NOT NULL DEFAULT 'mahasiswa'
 ) ENGINE=InnoDB;
 
 -- Tabel ruangan
@@ -26,14 +28,18 @@ CREATE TABLE peminjaman (
     user_id INT NOT NULL,
     ruangan_id INT NOT NULL,
     tanggal DATE NOT NULL,
+    jam_mulai TIME NOT NULL DEFAULT '08:00:00',
+    jam_selesai TIME NOT NULL DEFAULT '09:00:00',
     tujuan ENUM('rapat','kelas','seminar') NOT NULL,
     jumlah_orang INT NOT NULL,
     jumlah_meja INT NOT NULL,
     jumlah_kursi INT NOT NULL,
-    status ENUM('draft','diajukan') DEFAULT 'draft',
+    status ENUM('draft','diajukan','disetujui','ditolak') NOT NULL DEFAULT 'draft',
+    alasan_penolakan TEXT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (ruangan_id) REFERENCES ruangan(id) ON DELETE CASCADE,
-    UNIQUE KEY uq_ruangan_tanggal (ruangan_id, tanggal)
+    KEY idx_peminjaman_ruangan_tanggal (ruangan_id, tanggal),
+    KEY idx_peminjaman_status (status)
 ) ENGINE=InnoDB;
 
 -- =============================================
@@ -53,6 +59,10 @@ INSERT INTO users (username, password) VALUES
 ('rudi',    '$2y$10$Rlqmfkviv.bgIF/BtT9Yg.mftsdtzY8IBdTwKYO1SjKuSpwkIG5Sm'),
 ('maya',    '$2y$10$j7KMDc6EZsz4.Ah18BVDp.pA1BRmuXVnG2YsmnMFxzqgPWouaBzrq');
 
+-- Role admin dan contoh kategori pengguna
+UPDATE users SET role = 'admin', kategori = 'staf' WHERE username = 'admin';
+UPDATE users SET kategori = 'staf' WHERE username IN ('budi', 'sari');
+
 -- 10 Data Dummy Ruangan
 INSERT INTO ruangan (nama_ruang, kapasitas) VALUES
 ('Lab Komputer 1', 40),
@@ -66,16 +76,16 @@ INSERT INTO ruangan (nama_ruang, kapasitas) VALUES
 ('Aula Utama', 200),
 ('Studio Multimedia', 25);
 
--- 10 Data Dummy Peminjaman (tujuan, orang, meja, kursi, status)
+-- 10 Data Dummy Peminjaman (jam, tujuan, orang, meja, kursi, status)
 -- admin punya 3 booking, budi 3, sari 2, dewi 1, andi 1
-INSERT INTO peminjaman (user_id, ruangan_id, tanggal, tujuan, jumlah_orang, jumlah_meja, jumlah_kursi, status) VALUES
-(1, 1, '2026-06-10', 'kelas',   25, 13, 25, 'diajukan'),
-(1, 3, '2026-06-15', 'seminar', 80,  8, 80, 'draft'),
-(1, 7, '2026-06-20', 'rapat',   15,  4, 15, 'draft'),
-(2, 5, '2026-06-11', 'kelas',   30, 15, 30, 'diajukan'),
-(2, 2, '2026-06-13', 'rapat',   10,  3, 10, 'draft'),
-(2, 9, '2026-06-18', 'seminar',150, 15,150, 'diajukan'),
-(3, 4, '2026-06-12', 'seminar', 60,  6, 60, 'draft'),
-(3, 6, '2026-06-16', 'kelas',   40, 20, 40, 'diajukan'),
-(4, 10,'2026-06-14', 'rapat',   20,  5, 20, 'draft'),
-(5, 8, '2026-06-19', 'rapat',   12,  3, 12, 'diajukan');
+INSERT INTO peminjaman (user_id, ruangan_id, tanggal, jam_mulai, jam_selesai, tujuan, jumlah_orang, jumlah_meja, jumlah_kursi, status, alasan_penolakan) VALUES
+(1, 1, '2026-06-10', '08:00:00', '10:00:00', 'kelas',   25, 13, 25, 'disetujui', NULL),
+(1, 3, '2026-06-15', '10:00:00', '12:00:00', 'seminar', 80,  8, 80, 'draft',     NULL),
+(1, 7, '2026-06-20', '13:00:00', '15:00:00', 'rapat',   15,  4, 15, 'draft',     NULL),
+(2, 5, '2026-06-11', '08:00:00', '10:00:00', 'kelas',   30, 15, 30, 'disetujui', NULL),
+(2, 2, '2026-06-13', '10:00:00', '12:00:00', 'rapat',   10,  3, 10, 'ditolak',   'Jadwal bentrok dengan kegiatan fakultas'),
+(2, 9, '2026-06-18', '13:00:00', '16:00:00', 'seminar',150, 15,150, 'diajukan',  NULL),
+(3, 4, '2026-06-12', '08:00:00', '11:00:00', 'seminar', 60,  6, 60, 'draft',     NULL),
+(3, 6, '2026-06-16', '13:00:00', '15:00:00', 'kelas',   40, 20, 40, 'diajukan',  NULL),
+(4, 10,'2026-06-14', '09:00:00', '11:00:00', 'rapat',   20,  5, 20, 'draft',     NULL),
+(5, 8, '2026-06-19', '14:00:00', '16:00:00', 'rapat',   12,  3, 12, 'diajukan',  NULL);

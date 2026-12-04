@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BsShieldLock } from 'react-icons/bs';
 
-const API = 'http://localhost:5000/api';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export default function Login() {
   const [form, setForm] = useState({ username: '', password: '' });
@@ -36,7 +36,9 @@ export default function Login() {
       } else {
         localStorage.setItem('token', data.token);
         localStorage.setItem('username', data.username);
-        navigate('/');
+        localStorage.setItem('role', data.role || 'pemohon');
+        localStorage.setItem('kategori', data.kategori || 'mahasiswa');
+        navigate(data.role === 'admin' ? '/admin' : '/');
       }
     } catch {
       setError('Gagal menghubungi server. Pastikan backend berjalan.');

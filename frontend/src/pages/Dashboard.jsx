@@ -1,15 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BsBoxArrowRight, BsPlusCircle, BsPencilSquare, BsTrash,
-  BsSend, BsFileEarmarkText, BsCalendarEvent, BsBuilding
+  BsSend, BsFileEarmarkText, BsCalendarEvent, BsBuilding, BsClock
 } from 'react-icons/bs';
 
-const API = 'http://localhost:5000/api';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 const EMPTY_FORM = {
   ruangan_id: '',
   tanggal: '',
+  jam_mulai: '',
+  jam_selesai: '',
   tujuan: 'rapat',
   jumlah_orang: '',
   jumlah_meja: '',
@@ -26,6 +28,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
   const username = localStorage.getItem('username');
+  const role = localStorage.getItem('role');
+  const kategori = localStorage.getItem('kategori');
 
   const headers = {
     'Content-Type': 'application/json',
@@ -41,7 +45,7 @@ export default function Dashboard() {
     return false;
   };
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = async () => {
     setLoading(true);
     try {
       const res = await fetch(`${API}/peminjaman`, { headers });
@@ -55,7 +59,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  };
 
   const fetchRuangan = async () => {
     try {
@@ -91,6 +95,12 @@ export default function Dashboard() {
     if (!form.ruangan_id || !form.tanggal) {
       return setError('Ruangan dan tanggal wajib diisi.');
     }
+    if (!form.jam_mulai || !form.jam_selesai) {
+      return setError('Jam mulai dan jam selesai wajib diisi.');
+    }
+    if (form.jam_selesai <= form.jam_mulai) {
+      return setError('Jam selesai harus lebih besar dari jam mulai.');
+    }
 
     const body = JSON.stringify({
       ...form,
@@ -124,6 +134,8 @@ export default function Dashboard() {
     setForm({
       ruangan_id: String(row.ruangan_id),
       tanggal: row.tanggal,
+      jam_mulai: row.jam_mulai,
+      jam_selesai: row.jam_selesai,
       tujuan: row.tujuan,
       jumlah_orang: String(row.jumlah_orang),
       jumlah_meja: String(row.jumlah_meja),
@@ -175,7 +187,15 @@ export default function Dashboard() {
         <div className="container">
           <span className="navbar-brand">SIRUKAM</span>
           <div className="d-flex align-items-center gap-3">
-            <span className="navbar-text">Halo, <strong>{username}</strong></span>
+            <span className="navbar-text">
+              Halo, <strong>{username}</strong>
+              <span className="badge bg-light text-dark ms-2 text-capitalize">{kategori}</span>
+            </span>
+            {role === 'admin' && (
+              <Link to="/admin" className="btn btn-outline-light btn-sm">
+                <BsFileEarmarkText /> Admin
+              </Link>
+            )}
             <button className="btn btn-outline-light btn-sm" onClick={handleLogout}>
               <BsBoxArrowRight /> Logout
             </button>
@@ -230,6 +250,35 @@ export default function Dashboard() {
                       onChange={handleChange}
                       required
                     />
+                  </div>
+
+                  <div className="row">
+                    <div className="col-6 mb-3">
+                      <label className="form-label fw-semibold">
+                        <BsClock /> Jam Mulai
+                      </label>
+                      <input
+                        type="time"
+                        name="jam_mulai"
+                        className="form-control"
+                        value={form.jam_mulai}
+                        onChange={handleChange}
+                        required
+                      />
+                    </div>
+                    <div className="col-6 mb-3">
+                      <label className="form-label fw-semibold">
+                        <BsClock /> Jam Selesai
+                      </label>
+                      <input
+                        type="time"
+                        name="jam_selesai"
+                        className="form-control"
+                        value={form.jam_selesai}
+                        onChange={handleChange}
+                        required
+                      />
+                    </div>
                   </div>
 
                   <div className="mb-3">
@@ -289,6 +338,7 @@ export default function Dashboard() {
                       <thead>
                         <tr>
                           <th>Tanggal</th>
+                          <th>Jam</th>
                           <th>Ruangan</th>
                           <th>Tujuan</th>
                           <th>Orang</th>
@@ -300,19 +350,23 @@ export default function Dashboard() {
                         {list.map((row) => (
                           <tr key={row.id}>
                             <td>{row.tanggal}</td>
+                            <td>{row.jam_mulai} - {row.jam_selesai}</td>
                             <td>{row.nama_ruang}</td>
                             <td><span className={`tujuan-${row.tujuan}`}>{row.tujuan}</span></td>
                             <td>{row.jumlah_orang}</td>
                             <td>
-                              <span className={row.status === 'diajukan' ? 'badge-diajukan' : 'badge-draft'}>
-                                {row.status}
-                              </span>
+                              <span className={`badge-${row.status}`}>{row.status}</span>
+                              {row.status === 'ditolak' && row.alasan_penolakan && (
+                                <div className="alasan-penolakan">{row.alasan_penolakan}</div>
+                              )}
                             </td>
                             <td className="text-center">
-                              <button className="btn btn-outline-primary btn-action me-1"
-                                onClick={() => handleEdit(row)} title="Edit">
-                                <BsPencilSquare /> Edit
-                              </button>
+                              {row.status === 'draft' && (
+                                <button className="btn btn-outline-primary btn-action me-1"
+                                  onClick={() => handleEdit(row)} title="Edit">
+                                  <BsPencilSquare /> Edit
+                                </button>
+                              )}
                               {row.status === 'draft' && (
                                 <>
                                   <button className="btn btn-outline-success btn-action me-1"

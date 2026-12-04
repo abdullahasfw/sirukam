@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BsPersonPlus } from 'react-icons/bs';
 
-const API = 'http://localhost:5000/api';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export default function Register() {
-  const [form, setForm] = useState({ username: '', password: '', confirmPassword: '' });
+  const [form, setForm] = useState({ username: '', password: '', confirmPassword: '', kategori: 'mahasiswa' });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,7 +38,7 @@ export default function Register() {
       const res = await fetch(`${API}/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: form.username, password: form.password }),
+        body: JSON.stringify({ username: form.username, password: form.password, kategori: form.kategori }),
       });
       const data = await res.json();
 
@@ -77,6 +77,18 @@ export default function Register() {
                 minLength={3}
                 required
               />
+            </div>
+            <div className="mb-3">
+              <label className="form-label fw-semibold">Kategori Pemohon</label>
+              <select
+                name="kategori"
+                className="form-select"
+                value={form.kategori}
+                onChange={handleChange}
+              >
+                <option value="mahasiswa">Mahasiswa</option>
+                <option value="staf">Staf</option>
+              </select>
             </div>
             <div className="mb-3">
               <label className="form-label fw-semibold">Password</label>
