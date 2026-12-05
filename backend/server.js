@@ -57,7 +57,17 @@ const db = mysql.createPool({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'peminjaman_ruang',
-  dateStrings: true
+  dateStrings: true,
+  // Serverless: tiap instance cukup sedikit koneksi agar tidak menghabiskan kuota DB
+  connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10,
+  // MySQL cloud (TiDB, Aiven, dll.) mewajibkan TLS. DB_SSL_CA opsional (isi PEM CA).
+  ssl: process.env.DB_SSL === 'true'
+    ? {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+      ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n') } : {})
+    }
+    : undefined
 });
 
 // ==================== Konstanta & Validasi ====================

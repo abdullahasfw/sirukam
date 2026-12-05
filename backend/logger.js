@@ -2,11 +2,16 @@ const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
 
+// Di Vercel (serverless) filesystem read-only: log cukup ke console,
+// dan otomatis tampil di dashboard Vercel → Logs.
+const logToFile = !process.env.VERCEL && process.env.LOG_TO_FILE !== 'false';
 const logDirectory = process.env.LOG_DIR || path.join(__dirname, 'logs');
 
-fs.mkdirSync(logDirectory, {
-  recursive: true
-});
+if (logToFile) {
+  fs.mkdirSync(logDirectory, {
+    recursive: true
+  });
+}
 
 const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
@@ -22,14 +27,18 @@ const logger = winston.createLogger({
   transports: [
     new winston.transports.Console(),
 
-    new winston.transports.File({
-      filename: path.join(logDirectory, 'error.log'),
-      level: 'error'
-    }),
+    ...(logToFile
+      ? [
+        new winston.transports.File({
+          filename: path.join(logDirectory, 'error.log'),
+          level: 'error'
+        }),
 
-    new winston.transports.File({
-      filename: path.join(logDirectory, 'combined.log')
-    })
+        new winston.transports.File({
+          filename: path.join(logDirectory, 'combined.log')
+        })
+      ]
+      : [])
   ]
 });
 

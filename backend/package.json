@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "dev": "node --env-file=.env server.js",
     "lint": "eslint .",
     "test": "node --test tests/validation.test.js",
     "test:integration": "bash tests/api.integration.test.sh"
